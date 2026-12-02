@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0
+                              https://maven.apache.org/xsd/settings-1.0.0.xsd">
+  <!-- 无 mirror 的最小配置：让 libs/maven-repo 里的私有依赖生效。
+       在 rsi-flow-spring-boot/ 目录下执行：
+         mvn -s settings-vendor.xml clean package -DskipTests
+       有内网 Nexus 权限时，改用你自己的 settings.xml。 -->
+  <mirrors/>
+
+  <profiles>
+    <profile>
+      <id>vendor-local</id>
+      <repositories>
+        <repository>
+          <id>vendor-local</id>
+          <name>vendored dependencies</name>
+          <url>file://${user.dir}/libs/maven-repo</url>
+          <releases><enabled>true</enabled></releases>
+          <snapshots><enabled>true</enabled></snapshots>
+        </repository>
+      </repositories>
+    </profile>
+  </profiles>
+
+  <activeProfiles>
+    <activeProfile>vendor-local</activeProfile>
+  </activeProfiles>
+</settings>

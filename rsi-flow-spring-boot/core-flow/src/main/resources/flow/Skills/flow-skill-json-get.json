@@ -1,0 +1,33 @@
+{
+  "id": "@cn.edu.whu/FLOW_JSON_GET",
+  "name": "FLOW_JSON_GET",
+  "type": "flow",
+  "title": "取JSON字段",
+  "description": "从 JSON 文本里按 JSONPath 取一个值。入参 json 是 JSON 字符串，path 是路径（例如 data[0].id 或 messages.0.id）。出参 result 是取到的值（对象/数组会转成 JSON 字符串）。",
+  "params": [
+    { "title": "JSON", "name": "json", "type": "String", "notnull": true },
+    { "title": "路径", "name": "path", "type": "String", "notnull": true }
+  ],
+  "results": [
+    { "title": "结果", "name": "result", "type": "String", "notnull": true }
+  ],
+  "nodes": [
+    {
+      "id": "FLOW_NODE_JSON_GET",
+      "type": "event",
+      "title": "取JSON字段",
+      "reference": "FLOW_CODE_JSON_GET",
+      "params": [
+        { "title": "JSON", "name": "json", "type": "String", "notnull": true },
+        { "title": "路径", "name": "path", "type": "String", "notnull": true }
+      ],
+      "results": [
+        { "title": "结果", "name": "result", "type": "String", "notnull": true }
+      ]
+    }
+  ],
+  "routes": [
+    { "source": "start", "target": "FLOW_NODE_JSON_GET", "condition": "true" },
+    { "source": "FLOW_NODE_JSON_GET", "target": "end", "condition": "true" }
+  ]
+}

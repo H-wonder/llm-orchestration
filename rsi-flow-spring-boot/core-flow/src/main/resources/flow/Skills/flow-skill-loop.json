@@ -1,0 +1,35 @@
+{
+  "id": "@cn.edu.whu/FLOW_LOOP",
+  "name": "FLOW_LOOP",
+  "type": "flow",
+  "title": "循环执行",
+  "description": "对一个 JSON 数组逐项执行一段 FlowConfig body。入参 items 是 JSON 数组字符串；body 是完整的 FlowConfig JSON 字符串（其中第一个没有 defaultValue 的参数会收到每个 item 的 JSON，默认变量名 item）；itemName 是 item 变量名（默认 item）。出参 result 是每次 body 执行结果组成的 JSON 数组。",
+  "params": [
+    { "title": "数组", "name": "items", "type": "String", "notnull": true },
+    { "title": "循环体", "name": "body", "type": "String", "notnull": true },
+    { "title": "变量名", "name": "itemName", "type": "String", "notnull": false, "defaultValue": "item" }
+  ],
+  "results": [
+    { "title": "结果", "name": "result", "type": "String", "notnull": true }
+  ],
+  "nodes": [
+    {
+      "id": "FLOW_NODE_LOOP",
+      "type": "event",
+      "title": "循环执行",
+      "reference": "FLOW_CODE_LOOP",
+      "params": [
+        { "title": "数组", "name": "items", "type": "String", "notnull": true },
+        { "title": "循环体", "name": "body", "type": "String", "notnull": true },
+        { "title": "变量名", "name": "itemName", "type": "String", "notnull": false, "defaultValue": "item" }
+      ],
+      "results": [
+        { "title": "结果", "name": "result", "type": "String", "notnull": true }
+      ]
+    }
+  ],
+  "routes": [
+    { "source": "start", "target": "FLOW_NODE_LOOP", "condition": "true" },
+    { "source": "FLOW_NODE_LOOP", "target": "end", "condition": "true" }
+  ]
+}

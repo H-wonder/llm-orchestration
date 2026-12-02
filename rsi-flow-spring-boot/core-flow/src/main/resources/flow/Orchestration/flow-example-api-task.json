@@ -1,0 +1,32 @@
+{
+  "id": "@cn.edu.whu.ymxiong/FLOW_EXAMPLE_API_TASK",
+  "name": "FLOW_EXAMPLE_API_TASK",
+  "type": "flow",
+  "title": "示例：调用一个API",
+  "description": "示例编排：直接用 FLOW_API_FETCH 调用一个完整 URL。数据流通过变量名连接：前一个节点 results[].name 等于后一个节点 params[].name。",
+  "params": [],
+  "results": [
+    { "title": "结果", "name": "result", "type": "String", "notnull": false }
+  ],
+  "nodes": [
+    {
+      "id": "FLOW_NODE_EXAMPLE_FETCH",
+      "type": "flow",
+      "title": "调用端点",
+      "reference": "@cn.edu.whu/FLOW_API_FETCH",
+      "params": [
+        { "title": "方法", "name": "method", "type": "String", "notnull": true, "defaultValue": "POST" },
+        { "title": "URL", "name": "url", "type": "String", "notnull": true, "defaultValue": "https://us1.api.mailchimp.com/3.0/lists/list_001/members" },
+        { "title": "查询参数", "name": "params", "type": "String", "notnull": false },
+        { "title": "请求体", "name": "body", "type": "String", "notnull": false, "defaultValue": "{\"email_address\":\"alex.rivera@pixelworks.example.com\",\"status\":\"subscribed\"}" }
+      ],
+      "results": [
+        { "title": "结果", "name": "result", "type": "String", "notnull": false }
+      ]
+    }
+  ],
+  "routes": [
+    { "source": "start", "target": "FLOW_NODE_EXAMPLE_FETCH", "condition": "true" },
+    { "source": "FLOW_NODE_EXAMPLE_FETCH", "target": "end", "condition": "true" }
+  ]
+}

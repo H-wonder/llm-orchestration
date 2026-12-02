@@ -1,0 +1,37 @@
+{
+  "id": "@cn.edu.whu/FLOW_FORMAT",
+  "name": "FLOW_FORMAT",
+  "type": "flow",
+  "title": "拼接字符串",
+  "description": "用 {0}/{1}/{2} 占位符拼字符串，常用于把上一步取到的 id 拼进 URL。入参 template 是模板，arg1/arg2/arg3 依次替换 {0}/{1}/{2}。出参 result 是拼接结果。",
+  "params": [
+    { "title": "模板", "name": "template", "type": "String", "notnull": true },
+    { "title": "参数1", "name": "arg1", "type": "String", "notnull": false },
+    { "title": "参数2", "name": "arg2", "type": "String", "notnull": false },
+    { "title": "参数3", "name": "arg3", "type": "String", "notnull": false }
+  ],
+  "results": [
+    { "title": "结果", "name": "result", "type": "String", "notnull": true }
+  ],
+  "nodes": [
+    {
+      "id": "FLOW_NODE_FORMAT",
+      "type": "event",
+      "title": "拼接字符串",
+      "reference": "FLOW_CODE_FORMAT",
+      "params": [
+        { "title": "模板", "name": "template", "type": "String", "notnull": true },
+        { "title": "参数1", "name": "arg1", "type": "String", "notnull": false },
+        { "title": "参数2", "name": "arg2", "type": "String", "notnull": false },
+        { "title": "参数3", "name": "arg3", "type": "String", "notnull": false }
+      ],
+      "results": [
+        { "title": "结果", "name": "result", "type": "String", "notnull": true }
+      ]
+    }
+  ],
+  "routes": [
+    { "source": "start", "target": "FLOW_NODE_FORMAT", "condition": "true" },
+    { "source": "FLOW_NODE_FORMAT", "target": "end", "condition": "true" }
+  ]
+}

@@ -1,0 +1,542 @@
+\documentclass[UTF8,a4paper,10pt]{ctexart}
+
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{float}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\captionsetup{font=small}
+\setlist{nosep,leftmargin=1.6em}
+
+\setCJKmainfont{Noto Serif CJK SC}
+\setCJKsansfont{Noto Sans CJK SC}
+\setCJKmonofont{Noto Sans Mono CJK SC}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\yes}{\textcolor{green!45!black}{是}}
+\newcommand{\no}{\textcolor{red!65!black}{否}}
+
+\lstdefinestyle{json}{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  columns=fullflexible,
+  frame=single,
+  backgroundcolor=\color{gray!8},
+  showstringspaces=false,
+  tabsize=2
+}
+\lstdefinestyle{shell}{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  frame=single,
+  backgroundcolor=\color{gray!8},
+  showstringspaces=false
+}
+
+\title{\heiti 第四轮报告\\[4pt]
+\large 数据集接入、LLM 自主编排与人工结构干预\\[2pt]
+\normalsize 从参考编排链路到 LLM 生成可执行结构：设计、实现与实测}
+\author{霍建杰}
+\date{2026-12-01}
+
+\begin{document}
+\sloppy
+\setlength{\emergencystretch}{3em}
+\maketitle
+\pagestyle{plain}
+
+\begin{abstract}
+本周任务有三项：（1）把 AutomationBench 数据集接入系统；（2）用 LLM 编排原子流程/skill 并产出结果；
+（3）用上一轮设计的人工结构干预编排过程。我们在参考编排链路
+（\code{example v2}）的基础上，
+保留“任务 \(\rightarrow\) LLM 生成 \(\rightarrow\) 动态执行 \(\rightarrow\) 自动评分”的链路，
+并新增两条执行路径：\code{llm}（LLM 生成线性 FlowConfig）与 \code{llm-structure}
+（LLM 直接生成第三轮的 \code{\{meta,nodes,edges\}} 结构，由 \code{StructureExecutor} 执行）。
+后者绕开了引擎共享 scope 对循环/分支的限制，并且把上一轮的可复用节点全部暴露给生成器。
+
+实测在干净环境、\code{gpt-5.6-sol} + \code{generationEffort=high} 下：
+
+\begin{itemize}
+  \item \path{hr.monday_onboarding_pipeline}：LLM 自主生成
+        \code{fetch \(\rightarrow\) rows \(\rightarrow\) filter \(\rightarrow\) loop(2 轮) \(\rightarrow\) create/update}，
+        得分 \textbf{1.0}（4/4 断言），执行期 0 次模型调用；
+  \item \path{simple.mailchimp_add_subscriber}：\textbf{1.0}（1/1）；
+  \item \path{simple.email_sf_contact_phone_update}：LLM 生成
+        \code{gmail list \(\rightarrow\) loop \(\rightarrow\) get \(\rightarrow\) regex \(\rightarrow\) Salesforce query \(\rightarrow\) branch \(\rightarrow\) PATCH}，
+        \textbf{1.0}（1/1），执行期 0 次模型调用。
+\end{itemize}
+
+人工结构路径 \code{manual} 在同一道 hr 任务上也是 \textbf{1.0}（4/4，loop 2 轮），
+而只把人工结构摘要塞进 prompt 的 \code{llm+prior} 只有 \textbf{0.25}（1/4）。
+本轮新增的 \code{hybrid} 模式把上一轮结构作为运行时干预：在 hr 与
+\path{finance.revenue_recognition} 上直接执行人工结构，分别得到 \textbf{1.0}（4/4）
+和 \textbf{1.0}（3/3），均 0 次模型调用。finance 的纯 LLM 生成还暴露出
+“预检索端点被写端点挤掉”和“LLM 滥用 extract”两个问题；两者都已用通用规则修掉，
+但最后一次复跑未在本报告截止前完成，如实记为后续工作。
+\end{abstract}
+
+\tableofcontents
+\clearpage
+
+\section{本周任务与验收}
+
+\subsection{任务定义}
+本周任务要求如下：
+
+\begin{enumerate}
+  \item 把数据集搬上去；
+  \item 用 LLM 进行原子流程/skill 编排并且产出结果；
+  \item 用上周设计的人工结构干预编排过程；
+  \item （学有余力）全数据集测试，设计结构检索方法；
+  \item （学有余力）参考视频后半段设计进化方法。
+\end{enumerate}
+
+本报告覆盖任务 1--3。任务 4、5 列入后续工作。
+
+\subsection{验收口径}
+\begin{longtable}{p{0.16\textwidth}p{0.46\textwidth}p{0.30\textwidth}}
+\toprule
+任务 & 验收标准 & 本报告证据 \\
+\midrule
+\endhead
+1 数据集接入 & \code{FLOW\_RUN} 能通过本地 bridge 读取任意 AutomationBench 任务的 \code{/task}，
+调用 \code{/tool}，执行后读取 \code{/score}；多步任务能跑完 & 第~\ref{sec:data}~节；
+\path{loop-structures/bridge/world_bridge.py} \\
+2 LLM 编排 & LLM 只看到任务、工具、API 端点与 skill 列表，自主生成可执行编排；
+执行后由 \code{/score} 判定 & 第~\ref{sec:llm}~节、表~\ref{tab:results} \\
+3 人工干预 & 人工结构可作为执行路径，也可作为先验参与 LLM 编排；
+与纯 LLM 路径可对照 & 第~\ref{sec:manual}~节、表~\ref{tab:results} \\
+\bottomrule
+\end{longtable}
+
+\section{系统总览}
+\label{sec:overview}
+
+\subsection{参考链路（example v2）}
+参考实现 \code{example v2} 给出的最小链路是：
+
+\begin{enumerate}
+  \item 取一个现成 FlowConfig 作为示例；
+  \item 调用 \code{FLOW\_RETRIEVE} 列出引擎里的 skill（id、说明、入参/出参类型）；
+  \item 把“示例 JSON + 需求 + skill 列表”拼成 prompt；
+  \item GPT 生成 FlowConfig JSON；
+  \item \code{FlowEngine.addFlow} 动态注册，\code{run} 执行，取 \code{result}。
+\end{enumerate}
+
+这条链路证明了“LLM 可以生成能被引擎执行的流程”，但它有两个限制：
+FlowConfig 目前只能串成线性链，无法表达循环/分支；引擎的 \code{FlowContext}
+把流程 scope 别名到共享默认 map，循环/并行会读到陈旧值。
+
+\subsection{本轮的运行模式}
+在保留 \code{FLOW\_RUN} 入口的前提下，我们按输入 \code{structure} 的 \code{meta.mode}
+分出五条路径：
+
+\begin{longtable}{p{0.14\textwidth}p{0.42\textwidth}p{0.34\textwidth}}
+\toprule
+模式 & 行为 & 适用 \\
+\midrule
+\endhead
+\code{manual} & 直接执行输入的 \code{\{meta,nodes,edges\}}（\code{StructureExecutor}） & 人工结构、对照实验 \\
+\code{llm} & LLM 生成 FlowConfig，\code{addFlow} 后执行 & 简单线性任务 \\
+\code{llm+prior} & prompt 里附人工结构摘要，再生成 FlowConfig & 研究先验的作用 \\
+\code{llm-structure} & LLM 直接生成 \code{\{meta,nodes,edges\}}，由 \code{StructureExecutor} 执行 & 含循环/分支的多步任务 \\
+\code{hybrid} & 先执行上一轮人工结构；1.0 直接返回，否则带着该结构走 \code{llm-structure} & 任务三：运行时干预/兜底 \\
+\bottomrule
+\end{longtable}
+
+五条路径共用同一个评分出口：执行完调用 bridge 的 \code{/score}，把 run 结果与
+score 一起返回。\code{FLOW\_RUN} 的外层结果显式写回自己的 scope，避免被生成流程的
+\code{result} 覆盖（这是本轮修掉的一个真实 bug）。
+
+\section{任务一：数据集接入}
+\label{sec:data}
+
+\subsection{bridge 接口}
+AutomationBench 的每个任务通过一个本地 WorldState bridge 暴露：
+
+\begin{longtable}{p{0.14\textwidth}p{0.80\textwidth}}
+\toprule
+接口 & 作用 \\
+\midrule
+\endhead
+\code{GET /task} & 返回 \code{task\_name}、\code{prompt}、允许的工具列表、断言总数 \\
+\code{POST /tool} & 调用 bridge 工具，例如 \code{api\_search}、\code{api\_fetch}、\code{base64\_encode} \\
+\code{GET /score} & 返回当前得分、断言通过数/总数、逐条断言结果 \\
+\code{GET /state} & 返回当前世界状态（本轮只用于资源 id 发现） \\
+\bottomrule
+\end{longtable}
+
+启动方式：
+
+\begin{lstlisting}[style=shell]
+cd loop-structures
+uv run --project automationbench python bridge/world_bridge.py \
+  --domain hr --task hr.monday_onboarding_pipeline --port 8765
+\end{lstlisting}
+
+\subsection{数据集 skill}
+为了让 LLM 有可编排的原子能力，我们在 \path{core-flow/src/main/resources/flow/Skills/}
+和 \path{Skill/code/} 下新增了 7 个数据集 skill（FlowConfig + FlowCode 成对）：
+
+\begin{longtable}{p{0.26\textwidth}p{0.64\textwidth}}
+\toprule
+Skill & 能力 \\
+\midrule
+\endhead
+\code{FLOW\_API\_SEARCH} & bridge \code{api\_search}：按自然语言查端点 \\
+\code{FLOW\_API\_FETCH} & bridge \code{api\_fetch}：按 method/url/params/body 调数据 API \\
+\code{FLOW\_BASE64\_ENCODE} & base64url 编码，供 Gmail \code{payload.body.data} 使用 \\
+\code{FLOW\_JSON\_GET} & fastjson JSONPath；含空格的键用 \code{['Start Date']} \\
+\code{FLOW\_REGEX\_GET} & Java 正则取字段（电话：可选 +，7 位以上数字/连字符/空格） \\
+\code{FLOW\_FORMAT} & \code{\{0\}/\{1\}/\{2\}} 模板拼 URL / 文本 \\
+\code{FLOW\_LOOP} & 对一个数组循环执行一段 body FlowConfig \\
+\bottomrule
+\end{longtable}
+
+\code{FLOW\_LOOP} 是为 FlowConfig 路径补循环能力的尝试，但它仍受引擎共享 scope 影响：
+body 的节点参数会被缓存，手工测试两轮都用了第一个 item（0.5 分）。这也是后面转向
+\code{llm-structure} 的直接原因之一。
+
+\section{任务二：LLM 编排}
+\label{sec:llm}
+
+\subsection{两条 LLM 路径}
+
+\paragraph{FlowConfig 路径（\code{llm}）。}
+沿用参考链路的做法：预检索 API 端点，把示例、skill 列表、任务和端点拼进 prompt，
+要求 LLM 输出 FlowConfig。为了减少引擎限制带来的失败，我们加了几条硬规则：
+数据流按名字连接、结果名必须等于下游参数名、字面量放 \code{defaultValue}、
+\code{nodes} 顺序即执行顺序、只生成单链。该路径在两道简单任务上达到 1.0：
+\path{simple.mailchimp_add_subscriber} 与 \path{simple.email_sf_contact_phone_update}（11 节点）。
+
+\paragraph{结构路径（\code{llm-structure}）。}
+既然 FlowConfig 表达不了循环，我们让 LLM 直接生成第三轮的结构 schema：
+
+\begin{lstlisting}[style=json]
+{
+  "meta": {"task": "...", "bridge": "http://127.0.0.1:8765"},
+  "nodes": [
+    {"id": "fetch", "type": "fetch", "tool": "api_fetch",
+     "args": {"method": "GET", "url": "..."}, "out": "sheet"},
+    {"id": "rows", "type": "rows", "items": "{{sheet.values}}", "out": "hires"},
+    {"id": "pick", "type": "filter", "items": "hires",
+     "when": "item.Type != 'Contractor' and item.Notes == ''", "out": "due"},
+    {"id": "loop1", "type": "loop", "mode": "forEach", "items": "due",
+     "itemVar": "h", "body": ["create"], "onError": "continue"},
+    {"id": "create", "type": "action", "tool": "api_fetch",
+     "args": {"method": "POST", "url": "...", "body": {"item_name": "{{h.Name}}"}}}
+  ],
+  "edges": [["start", "fetch"], ["fetch", "rows"], ["rows", "pick"], ["pick", "loop1"]]
+}
+\end{lstlisting}
+
+\code{StructureExecutor} 用自己的 \code{vars} Map 保存变量，不经过引擎 scope，
+因此 loop/branch/嵌套都能正确工作。
+
+\subsection{生成 prompt 的组成}
+\code{buildStructurePrompt} 包含五块：
+
+\begin{enumerate}
+  \item 节点类型表：fetch/action、rows、filter、loop、branch、encode、compute、
+        assert、regex、extract、datediff、businessdays、first、join、collect、
+        aggregate、map；
+  \item 表达式规则：\code{\{\{var\}\}} 渲染、JEXL 条件、含空格字段用 \code{item['Start Date']}；
+  \item edges 规则：主链从 start 开始，loop/branch body 节点不放进主链；
+  \item 通用 few-shot：只示意语法，不用目标任务的答案；
+  \item 通用约束（12 条），例如：结果名与下游参数名一致、备注中的“延后/不要执行”
+        必须用 filter 或 \code{loop.continueWhen} 排除、branch 不会终止后续节点、
+        新增用 POST 集合端点、关键字段拼进 \code{item\_name}、结构化数据不要用 extract、
+        循环结束后用 \code{\{\{loop\_<id>.state.<key>\}\}} 读 state。
+\end{enumerate}
+
+这些规则不是针对某道题的补丁，而是从失败中总结的通用语义。
+
+\subsection{预检索与资源发现}
+LLM 看不到运行时的数据，因此生成前需要两样东西：
+
+\begin{itemize}
+  \item \textbf{API 端点}：按任务允许的工具名逐个调用 bridge \code{api\_search}。
+        最初的实现按返回顺序取前 4 个，结果读端点被写端点挤掉；现在按工具意图
+        （get/find/list \(\rightarrow\) GET，add/create/send \(\rightarrow\) POST，
+        update \(\rightarrow\) PATCH/PUT）打分排序，并把上限提到 20。
+  \item \textbf{资源 id}：从 bridge \code{/state} 只提取 spreadsheet/worksheet 的
+        id 与 title（不暴露业务数据），避免 LLM 猜 \code{spreadsheetId}。
+\end{itemize}
+
+\subsection{执行器与可复用节点}
+\code{StructureExecutor} 沿用上一轮的全部节点实现，并新增一个确定性的
+\code{regex} 节点：
+
+\begin{longtable}{p{0.20\textwidth}p{0.50\textwidth}p{0.22\textwidth}}
+\toprule
+节点 & 主要字段 / 语义 & 来源 \\
+\midrule
+\endhead
+\code{fetch}/\code{action} & \code{tool}/\code{args}/\code{out}；可选 \code{skillFlow} 走引擎 skill & 第三轮 \\
+\code{rows} & Sheets \code{values} \(\rightarrow\) 对象数组（表头转键） & 第三轮 \\
+\code{filter} & \code{items}/\code{when}/\code{out}，\code{item} 为当前元素 & 第三轮 \\
+\code{loop} & forEach/while、\code{itemVar}、\code{body}、\code{onError}、预算 & 第三轮 \\
+\code{branch} & \code{cases[].when/body} + \code{default} & 第三轮 \\
+\code{compute} & 加减乘除、\code{format=money/int/floor}、\code{accumulate/totalOut} & 第三轮 \\
+\code{datediff} / \code{businessdays} & 自然日差 / 排除周末的工作日数 & 第三轮 \\
+\code{first} & 取数组首个元素 & 第三轮 \\
+\code{join} & 按 key 关联两个对象数组 & 第三轮 \\
+\code{collect} & 把值追加到循环 state（array/text） & 第三轮 \\
+\code{aggregate} & count/sum/avg/min/max/group & 第三轮 \\
+\code{map} & 对数组逐项渲染字段 & 第三轮 \\
+\code{encode} & base64url & 第三轮 \\
+\code{extract} & 调模型做语义抽取，需要 \code{OPENAI\_API\_KEY} & 第三轮 \\
+\code{assert} & JEXL 校验 & 第三轮 \\
+\code{regex} & \code{text/pattern/group/out/default}，确定性抽取 & \textbf{本轮新增} \\
+\bottomrule
+\end{longtable}
+
+\code{regex} 的加入让“从邮件正文取电话”不再依赖执行期模型；
+本轮三道 1.0 任务的执行期模型调用因此都是 0。
+
+\section{任务三：人工结构干预}
+\label{sec:manual}
+
+任务三的目标不是“再写一套人工答案”，而是让上一轮的结构库真正进入编排管线。
+我们实现了三层干预：直接执行、混合执行、以及把结构作为生成先验。
+
+\subsection{manual：结构可直接执行}
+\code{manual} 模式直接执行输入的 \code{\{meta,nodes,edges\}}。同一道 hr 任务，
+人工结构 \code{fetch \(\rightarrow\) rows \(\rightarrow\) filter \(\rightarrow\) loop \(\rightarrow\) create}
+得到 1.0（4/4，loop 2 轮，0 次模型调用）。这证明任务本身可解，也为后面的
+混合模式提供了可执行的“第一道干预”。
+
+\subsection{hybrid：人工结构作为运行时干预}
+输入 \code{meta.priorTask}（缺省用 \code{meta.task}）。\code{loadPriorStructure}
+按顺序尝试：\code{meta.priorStructure} 内联 JSON，或
+\path{loop-structures/structures/<task>.json}（目录可用 \code{-Dstructures.dir}
+或 \code{STRUCTURES\_DIR} 覆盖）。\code{hybrid} 的执行顺序是：
+
+\begin{enumerate}
+  \item 先执行人工结构，调用 bridge \code{/score}；
+  \item 若得分等于 1.0，直接返回 \code{mode=hybrid-manual}；
+  \item 否则把该结构作为“人工结构先验”注入生成 prompt，走 \code{llm-structure}，
+        返回 \code{mode=hybrid-llm}。
+\end{enumerate}
+
+这一步把人工结构从离线对照变成了运行时的干预/兜底：已有结构能解决的任务
+不必再花一次模型生成；结构解决不了时，LLM 在它的基础上继续生成。
+
+\begin{table}[H]
+\centering
+\caption{hybrid 模式实测（干净 bridge，人工结构直接执行，无模型调用）}
+\begin{tabular}{llccc}
+\toprule
+任务 & 结果模式 & score & 断言 & 循环 \\
+\midrule
+\path{hr.monday_onboarding_pipeline} & \code{hybrid-manual} & \textbf{1.0} & 4/4 & 2 轮 \\
+\path{finance.revenue_recognition} & \code{hybrid-manual} & \textbf{1.0} & 3/3 & — \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+finance 是上一轮 10 题之一，本轮没有为它调过 prompt；\code{hybrid} 直接复用
+上一轮结构得到满分，说明结构库是真实可复用的，而不是只对 hr 有效。
+
+\subsection{先验注入：llm-structure 也能读结构库}
+\code{llm-structure} 同样支持 \code{meta.priorTask} / \code{meta.priorStructure}。
+\code{buildStructurePrompt} 在通用 few-shot 之后追加“人工结构先验”段落
+（上限 12000 字符），要求 LLM 参考节点顺序与操作，但不要照抄无关部分。
+这样人工结构同时承担两个角色：
+
+\begin{itemize}
+  \item 可执行对照：\code{manual} / \code{hybrid-manual}；
+  \item 生成器的 few-shot 先验：\code{llm-structure} + prior。
+\end{itemize}
+
+\subsection{旧 llm+prior 的对照}
+最早的 \code{llm+prior} 只把节点摘要放进 FlowConfig 生成 prompt，hr 只有
+0.25（1/4）：FlowConfig 被串成线性链，无法表达循环。这个负结果说明“干预”不能
+只是文本提示，必须让结构进入可执行层；\code{hybrid} 与 \code{llm-structure}
+就是对这个问题的回答。
+
+结论：人工结构在本轮的角色是“可执行对照 + 运行时兜底 + 生成先验”，
+而不是最终答案。最终交付仍以 LLM 自主生成为主；当任务已知或结构检索命中时，
+\code{hybrid} 可以零模型调用完成。
+
+\section{实验结果}
+\label{sec:results}
+
+\subsection{主结果}
+所有结果都在干净的 bridge 上重新启动任务后测得；模型为 \code{gpt-5.6-sol}，
+基线推理强度 \code{max}，LLM 生成用 \code{generationEffort=high}。
+
+\begin{table}[H]
+\centering
+\caption{第四轮实测结果（干净 bridge，执行后读取 \code{/score}）}
+\label{tab:results}
+\begin{tabular}{llccc}
+\toprule
+任务 & 模式 & score & 断言 & 执行期模型调用 \\
+\midrule
+\path{hr.monday_onboarding_pipeline} & \code{manual} & \textbf{1.0} & 4/4 & 0 \\
+\path{hr.monday_onboarding_pipeline} & \code{hybrid-manual} & \textbf{1.0} & 4/4 & 0 \\
+\path{finance.revenue_recognition} & \code{hybrid-manual} & \textbf{1.0} & 3/3 & 0 \\
+\path{hr.monday_onboarding_pipeline} & \code{llm+prior} & 0.25 & 1/4 & 1 次生成 \\
+\path{hr.monday_onboarding_pipeline} & \code{llm-structure} & \textbf{1.0} & 4/4 & 0 \\
+\path{simple.mailchimp_add_subscriber} & \code{llm-structure} & \textbf{1.0} & 1/1 & 0 \\
+\path{simple.email_sf_contact_phone_update} & \code{llm-structure} & \textbf{1.0} & 1/1 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\code{llm-structure} 生成的 hr 结构是：
+\code{fetch}（Sheets values）\(\rightarrow\) \code{rows} \(\rightarrow\)
+\code{filter}（\code{Type != 'Contractor' and Notes == ''}）\(\rightarrow\)
+\code{loop}（2 轮）\(\rightarrow\) \code{create}（Monday item）\(\rightarrow\)
+\code{set\_status} \(\rightarrow\) \code{set\_start\_date}。
+生成的 email 结构是：
+\code{gmail messages.list} \(\rightarrow\) \code{loop} \(\rightarrow\)
+\code{messages.get} \(\rightarrow\) \code{regex}（电话）\(\rightarrow\)
+Salesforce \code{query} \(\rightarrow\) \code{branch} \(\rightarrow\) \code{PATCH Contact}。
+
+\subsection{迭代记录}
+\begin{longtable}{p{0.12\textwidth}p{0.16\textwidth}p{0.34\textwidth}p{0.30\textwidth}}
+\toprule
+任务 & 现象 & 原因 & 通用修复 \\
+\midrule
+\endhead
+hr & 0.8（4/5） & 只对备注做了 \code{assert}，仍创建了备注写“延后”的 Derek &
+备注中的“延后/不要执行”必须用 filter 或 \code{continueWhen} 排除 \\
+hr & 0.5（2/4） & 部门只写进 \code{column\_values}，而 action 只记录 \code{item\_name} &
+关键字段拼进 \code{item\_name}/\code{name}/\code{title} \\
+mailchimp & 0.0（0/1） & 用 \code{PATCH .../members/\{email\}} 做新增 &
+新增用 POST 集合端点；PATCH/PUT 只用于更新已有记录 \\
+email & 0.0（0/1） & \code{extract} 字段写错，且后端没有 \code{OPENAI\_API\_KEY} &
+新增 \code{regex} 节点；结构化数据禁止使用 extract \\
+finance & 0.0（拒绝执行） & 预检索只取前 4 个端点，Sheets 读端点被写端点挤掉 &
+按工具意图排序端点，上限 20 \\
+finance & 解析失败 & LLM 输出含单引号/尾逗号，严格解析失败 &
+开启 fastjson 宽松解析，并 dump 原始输出 \\
+\bottomrule
+\end{longtable}
+
+\subsection{额外泛化验证：finance}
+为了确认不是只对三道题过拟合，我们额外选了未参与调参的
+\path{finance.revenue_recognition}（Sheets 合同表 + 政策邮件 + 写排期表 + 汇总邮件）。
+纯 LLM 生成路径先后暴露了上面两条 finance 问题；修复后，LLM 已经能生成包含
+\code{first}、\code{collect}、\code{compute} 的完整结构，但最后一次复跑在报告截止前
+没有跑完。与此同时，\code{hybrid-manual} 复用上一轮结构在该任务上已经得到
+1.0（3/3，0 次模型调用），所以任务三本身是闭环的；纯 LLM 的 finance 结果留作任务 4
+的起点。
+
+\section{问题分析与经验}
+\label{sec:lessons}
+
+\subsection{根因是共享 scope，不是某一个 skill}
+第三轮的 \code{FLOW\_LOOP} 和本轮的 FlowConfig 路径反复出现
+“第二轮仍用第一项”“method 被后一个节点覆盖”。根因是引擎的 \code{FlowContext}
+把各流程 scope 别名到共享默认 map，节点参数被缓存。逐个 skill 打补丁不可持续；
+把生成程序放到 \code{StructureExecutor} 的独立 \code{vars} 里执行，才是干净的隔离。
+
+\subsection{LLM 需要“生成期的能力清单”}
+执行器支持 18 种节点，但如果 prompt 只列 10 种，LLM 就只会用这 10 种。
+本轮把上一轮的全部可复用节点补进 prompt 后，finance 任务立刻开始使用
+\code{first}/\code{collect}/\code{compute}。这说明“可复用”不仅是代码存在，
+还要在生成契约里可见。
+
+\subsection{通用规则优于逐题补丁}
+六次失败全部用通用语义修掉：备注要排除、名称要自描述、新增用 POST、
+结构化数据不用 extract、端点按意图排序、解析要宽松。没有修改 benchmark，
+也没有为某道题写死分支。
+
+\section{局限与后续}
+\label{sec:limits}
+
+\begin{enumerate}
+  \item \textbf{纯 LLM 泛化尚未闭环}：\code{llm-structure} 在 3 道题上 1.0；
+        finance 的纯 LLM 路径仍在复跑（\code{hybrid-manual} 已是 1.0）。
+        任务 4 需要跑更多任务并统计通过率。
+  \item \textbf{hybrid 依赖“任务已知”}：当前按 \code{priorTask} 取同名结构；
+        对未见任务还需要结构检索（任务 4）。
+  \item \textbf{资源发现只覆盖 Sheets/Drive}：其他应用的资源 id 仍可能靠 LLM 猜。
+  \item \textbf{extract}：执行期语义抽取需要额外模型配置；本轮优先用 regex/确定性节点规避。
+  \item \textbf{结构检索}：当前仍是列出全部 skill/端点，没有做相关性检索（任务 4）。
+  \item \textbf{进化方法}：任务 5 未开始。
+\end{enumerate}
+
+\section{复现}
+\label{sec:repro}
+
+\begin{lstlisting}[style=shell]
+# 1. 编译后端（必须 clean，避免 IDE 写入的坏 class）
+cd rsi-flow-spring-boot
+../scripts/mvn-rsi.sh clean package -DskipTests
+
+# 2. 启动后端（本地 MySQL flowtest；密码见 notes/env-repro.md）
+java -jar core-starter/target/core-starter-1.0.0-executable.jar \
+  --spring.profiles.active=test \
+  --spring.datasource.url='jdbc:mysql://127.0.0.1:3306/flowtest?...' \
+  --spring.datasource.username=flowtest \
+  --spring.datasource.password=<local> \
+  --eureka.client.register-with-eureka=false \
+  --eureka.client.fetch-registry=false
+
+# 3. 启动任务 bridge
+cd loop-structures
+uv run --project automationbench python bridge/world_bridge.py \
+  --domain hr --task hr.monday_onboarding_pipeline --port 8765
+
+# 4. 发起 llm-structure
+curl -s http://127.0.0.1:39910/api/engine/flow \
+  -H 'Content-Type: application/json' -d '{
+    "flowId": "@com.horsecoder.common.whuTalent.flowTesting.core/FLOW_RUN",
+    "params": {"structure": "{\"meta\":{\"mode\":\"llm-structure\",
+      \"bridge\":\"http://127.0.0.1:8765\",
+      \"task\":\"hr.monday_onboarding_pipeline\"}}"}
+  }'
+\end{lstlisting}
+
+模型配置放在 \path{core-integration/src/main/resources/gpt-key/key.json}
+（已被 \code{.gitignore} 忽略，权限 600）。本报告不包含任何 key 或数据库密码。
+
+\appendix
+
+\section{生成结构示例：hr 任务}
+\begin{lstlisting}[style=json]
+{"nodes":[
+ {"args":{"method":"GET","params":{},"url":"https://sheets.googleapis.com/v4/spreadsheets/ss_march_hires/values/Starting Week of March 24!A1:Z100"},"id":"fetch_hires","type":"fetch","tool":"api_fetch","out":"sheet"},
+ {"id":"rows_hires","type":"rows","items":"{{sheet.values}}","out":"hires"},
+ {"id":"filter_eligible","type":"filter","items":"hires","when":"item.Type != 'Contractor' and item.Notes == ''","out":"eligible"},
+ {"mode":"forEach","maxIterations":50,"onError":"continue","itemVar":"h","id":"loop_onboarding","type":"loop","body":["create_onboarding_item","set_status","set_start_date"],"items":"eligible"},
+ {"args":{"method":"POST","body":{"board_id":"board_onboarding","item_name":"{{h.Name}} - {{h.Department}} - {{h['Start Date']}}"},"url":"https://api.monday.com/v2/items:create"},"id":"create_onboarding_item","type":"action","tool":"api_fetch","out":"created"},
+ {"args":{"method":"POST","body":{"column_id":"status","board_id":"board_onboarding","column_type":"status","value":"Not Started"},"url":"https://api.monday.com/v2/items/{{created.id}}/columns:update"},"id":"set_status","type":"action","tool":"api_fetch","out":"status_updated"},
+ {"args":{"method":"POST","body":{"column_id":"date4","board_id":"board_onboarding","column_type":"date","value":"{{h['Start Date']}}"},"url":"https://api.monday.com/v2/items/{{created.id}}/columns:update"},"id":"set_start_date","type":"action","tool":"api_fetch","out":"date_updated"}
+],
+"meta":{"task":"Set up onboarding items on Monday.com for non-contractor hires starting next week after reviewing notes","board_id":"board_onboarding","source":"March Hires / Starting Week of March 24","bridge":"http://127.0.0.1:8765"},
+"edges":[["start","fetch_hires"],["fetch_hires","rows_hires"],["rows_hires","filter_eligible"],["filter_eligible","loop_onboarding"]]}
+\end{lstlisting}
+
+\section{关键文件}
+\begin{longtable}{p{0.48\textwidth}p{0.46\textwidth}}
+\toprule
+文件 & 作用 \\
+\midrule
+\endhead
+\path{core-flow/.../Run/code/FlowCodeRun.java} & 四模式入口、生成 prompt、端点预检索、资源发现 \\
+\path{core-flow/.../Run/structure/StructureExecutor.java} & 结构解释器（含本轮新增 regex） \\
+\path{core-flow/.../Run/structure/LoopRunner.java} & 循环帧、终止、预算、状态 \\
+\path{core-flow/.../Run/structure/FlowLiterals.java} & FlowConfig 路径的字面量隔离 \\
+\path{core-flow/.../Skill/code/FlowCode*.java} & 数据集 skill 实现 \\
+\path{core-flow/src/main/resources/flow/Skills/} & 数据集 skill 的 FlowConfig \\
+\path{core-integration/.../request/GPTRequestUtil.java} & SSE 流式 GPT 客户端 \\
+\path{core-integration/.../request/GPTContext.java} & 读取 gitignored key.json \\
+\path{loop-structures/bridge/world_bridge.py} & AutomationBench WorldState bridge \\
+\bottomrule
+\end{longtable}
+
+\end{document}

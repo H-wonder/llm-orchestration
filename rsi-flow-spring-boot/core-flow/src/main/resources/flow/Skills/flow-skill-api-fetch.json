@@ -1,0 +1,37 @@
+{
+  "id": "@cn.edu.whu/FLOW_API_FETCH",
+  "name": "FLOW_API_FETCH",
+  "type": "flow",
+  "title": "调用API",
+  "description": "调用 AutomationBench 的 REST 风格 API。method 是 HTTP 方法（GET/POST/PUT/PATCH/DELETE），url 是相对路径（例如 mailchimp/3.0/lists/list_001/members，不要带主机名），params 是查询参数的 JSON 字符串，body 是请求体的 JSON 字符串。出参 result 是 API 返回内容（JSON 字符串）。",
+  "params": [
+    { "title": "方法", "name": "method", "type": "String", "notnull": true },
+    { "title": "URL", "name": "url", "type": "String", "notnull": true },
+    { "title": "查询参数", "name": "params", "type": "String", "notnull": false },
+    { "title": "请求体", "name": "body", "type": "String", "notnull": false }
+  ],
+  "results": [
+    { "title": "结果", "name": "result", "type": "String", "notnull": true }
+  ],
+  "nodes": [
+    {
+      "id": "FLOW_NODE_API_FETCH",
+      "type": "event",
+      "title": "调用API",
+      "reference": "FLOW_CODE_API_FETCH",
+      "params": [
+        { "title": "方法", "name": "method", "type": "String", "notnull": true },
+        { "title": "URL", "name": "url", "type": "String", "notnull": true },
+        { "title": "查询参数", "name": "params", "type": "String", "notnull": false },
+        { "title": "请求体", "name": "body", "type": "String", "notnull": false }
+      ],
+      "results": [
+        { "title": "结果", "name": "result", "type": "String", "notnull": true }
+      ]
+    }
+  ],
+  "routes": [
+    { "source": "start", "target": "FLOW_NODE_API_FETCH", "condition": "true" },
+    { "source": "FLOW_NODE_API_FETCH", "target": "end", "condition": "true" }
+  ]
+}

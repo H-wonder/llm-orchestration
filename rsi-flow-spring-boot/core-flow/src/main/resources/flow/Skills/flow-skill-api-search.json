@@ -1,0 +1,33 @@
+{
+  "id": "@cn.edu.whu/FLOW_API_SEARCH",
+  "name": "FLOW_API_SEARCH",
+  "type": "flow",
+  "title": "检索API端点",
+  "description": "在 AutomationBench 的 API schema 库中检索端点。入参 query 是自然语言查询，top_k 是返回条数（默认 5）。出参 result 是匹配的端点 schema 列表（JSON 字符串）。调用 API 前应先用它找到正确的 method 和 url。",
+  "params": [
+    { "title": "查询", "name": "query", "type": "String", "notnull": true },
+    { "title": "返回条数", "name": "top_k", "type": "String", "notnull": false, "defaultValue": "5" }
+  ],
+  "results": [
+    { "title": "结果", "name": "result", "type": "String", "notnull": true }
+  ],
+  "nodes": [
+    {
+      "id": "FLOW_NODE_API_SEARCH",
+      "type": "event",
+      "title": "检索API端点",
+      "reference": "FLOW_CODE_API_SEARCH",
+      "params": [
+        { "title": "查询", "name": "query", "type": "String", "notnull": true },
+        { "title": "返回条数", "name": "top_k", "type": "String", "notnull": false, "defaultValue": "5" }
+      ],
+      "results": [
+        { "title": "结果", "name": "result", "type": "String", "notnull": true }
+      ]
+    }
+  ],
+  "routes": [
+    { "source": "start", "target": "FLOW_NODE_API_SEARCH", "condition": "true" },
+    { "source": "FLOW_NODE_API_SEARCH", "target": "end", "condition": "true" }
+  ]
+}

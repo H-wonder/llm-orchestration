@@ -1,0 +1,35 @@
+{
+  "id": "@cn.edu.whu/FLOW_REGEX_GET",
+  "name": "FLOW_REGEX_GET",
+  "type": "flow",
+  "title": "正则提取",
+  "description": "从纯文本里按 Java 正则取第一处匹配。入参 text 是原文，pattern 是 Java 正则（例如 \\+1-\\d{3}-\\d{4}），group 是分组号（默认 0）。出参 result 是匹配到的文本，匹配不到时为 null。",
+  "params": [
+    { "title": "文本", "name": "text", "type": "String", "notnull": true },
+    { "title": "正则", "name": "pattern", "type": "String", "notnull": true },
+    { "title": "分组", "name": "group", "type": "String", "notnull": false, "defaultValue": "0" }
+  ],
+  "results": [
+    { "title": "结果", "name": "result", "type": "String", "notnull": false }
+  ],
+  "nodes": [
+    {
+      "id": "FLOW_NODE_REGEX_GET",
+      "type": "event",
+      "title": "正则提取",
+      "reference": "FLOW_CODE_REGEX_GET",
+      "params": [
+        { "title": "文本", "name": "text", "type": "String", "notnull": true },
+        { "title": "正则", "name": "pattern", "type": "String", "notnull": true },
+        { "title": "分组", "name": "group", "type": "String", "notnull": false, "defaultValue": "0" }
+      ],
+      "results": [
+        { "title": "结果", "name": "result", "type": "String", "notnull": false }
+      ]
+    }
+  ],
+  "routes": [
+    { "source": "start", "target": "FLOW_NODE_REGEX_GET", "condition": "true" },
+    { "source": "FLOW_NODE_REGEX_GET", "target": "end", "condition": "true" }
+  ]
+}

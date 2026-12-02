@@ -1,0 +1,31 @@
+{
+  "id": "@cn.edu.whu/FLOW_BASE64_ENCODE",
+  "name": "FLOW_BASE64_ENCODE",
+  "type": "flow",
+  "title": "Base64编码",
+  "description": "把文本做 base64 编码。Gmail 发信等需要 raw 字段时使用。入参 text 是原文，出参 result 是编码后的字符串。",
+  "params": [
+    { "title": "文本", "name": "text", "type": "String", "notnull": true }
+  ],
+  "results": [
+    { "title": "结果", "name": "result", "type": "String", "notnull": true }
+  ],
+  "nodes": [
+    {
+      "id": "FLOW_NODE_BASE64_ENCODE",
+      "type": "event",
+      "title": "Base64编码",
+      "reference": "FLOW_CODE_BASE64_ENCODE",
+      "params": [
+        { "title": "文本", "name": "text", "type": "String", "notnull": true }
+      ],
+      "results": [
+        { "title": "结果", "name": "result", "type": "String", "notnull": true }
+      ]
+    }
+  ],
+  "routes": [
+    { "source": "start", "target": "FLOW_NODE_BASE64_ENCODE", "condition": "true" },
+    { "source": "FLOW_NODE_BASE64_ENCODE", "target": "end", "condition": "true" }
+  ]
+}

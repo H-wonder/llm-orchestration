@@ -7,8 +7,7 @@
    `{meta,nodes,edges}` 结构）；
 3. 人工结构干预（`manual` 直接执行、`hybrid` 运行时兜底/先验）。
 
-完整设计、实现与结果见 [`docs/round4-report.pdf`](docs/round4-report.pdf)，
-源文件为 [`docs/round4-report.tex`](docs/round4-report.tex)。
+完整设计、实现与结果见根目录的 [`round4-report.pdf`](round4-report.pdf)。
 
 ## 实测结果
 
@@ -42,7 +41,6 @@
 | `bridge/` | WorldState bridge 启动脚本 |
 | `structures/` | 12 道任务的人工结构（上一轮产出，本轮作为 `manual`/`hybrid` 输入） |
 | `harness/` | 结构执行与结果汇总脚本 |
-| `docs/` | 第四轮报告（PDF + TeX） |
 
 ## 快速启动
 
@@ -114,13 +112,3 @@ curl -s http://127.0.0.1:39910/api/engine/flow \
 
 `extract` 节点需要额外的 `OPENAI_BASE_URL` / `OPENAI_API_KEY`；
 本轮生成的结构优先使用 `regex` 等确定性节点，执行期不依赖模型。
-
-## 报告重新编译
-
-```bash
-cd docs
-xelatex round4-report.tex
-xelatex round4-report.tex
-```
-
-需要 TeXLive（含 ctex）、XeLaTeX 与 Noto Serif/Sans CJK SC 字体。

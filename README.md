@@ -1,28 +1,36 @@
-# 第四轮：数据集接入与 LLM 自主编排
+# 第四轮：LLM 自主生成可执行编排
 
-本仓库是第四轮任务的提交仓库，包含：
+本仓库是第四轮任务的提交仓库。核心方法是让 LLM 直接生成完整的
+`{meta,nodes,edges}` 结构，由 `StructureExecutor` 执行；节点顺序、过滤条件、
+循环体、API 端点、URL/body 和变量传递都由 LLM 在生成阶段决定。
 
-1. AutomationBench 数据集接入；
-2. LLM 自主编排（`llm` 生成 FlowConfig，`llm-structure` 生成
-   `{meta,nodes,edges}` 结构）；
-3. 人工结构干预（`manual` 直接执行、`hybrid` 运行时兜底/先验）。
+**主结果全部由 LLM 生成，未使用上一轮人工流程。**
+`manual` / `hybrid` 只作为对照与可选兜底。
 
 完整设计、实现与结果见根目录的 [`round4-report.pdf`](round4-report.pdf)。
 
+## 项目链接
+
+- 后端：https://github.com/H-wonder/llm-orchestration/tree/main/rsi-flow-spring-boot
+- 前端：https://github.com/H-wonder/llm-orchestration/tree/main/rsi-flow-platform
+- 前端编排框架：https://github.com/H-wonder/llm-orchestration/tree/main/rsi-flow-visual
+- 后端 rsi 编排框架：https://github.com/H-wonder/llm-orchestration/tree/main/rsi-flow
+
 ## 实测结果
 
-干净 bridge、`gpt-5.6-sol`、`generationEffort=high`，执行后读取 bridge `/score`：
+干净 bridge、`gpt-5.6-sol`、`generationEffort=high`，执行后读取 bridge `/score`。
+下表前四行是 LLM 自主生成的结果，后四行是对照：
 
-| 任务 | 模式 | score | 断言 | 执行期模型调用 |
-|---|---|---:|---:|---:|
-| `hr.monday_onboarding_pipeline` | `manual` | **1.0** | 4/4 | 0 |
-| `hr.monday_onboarding_pipeline` | `hybrid-manual` | **1.0** | 4/4 | 0 |
-| `hr.monday_onboarding_pipeline` | `llm+prior` | 0.25 | 1/4 | 1 次生成 |
-| `hr.monday_onboarding_pipeline` | `llm-structure` | **1.0** | 4/4 | 0 |
-| `finance.revenue_recognition` | `hybrid-manual` | **1.0** | 3/3 | 0 |
-| `finance.revenue_recognition` | `llm-structure` | **1.0** | 3/3 | 0 |
-| `simple.mailchimp_add_subscriber` | `llm-structure` | **1.0** | 1/1 | 0 |
-| `simple.email_sf_contact_phone_update` | `llm-structure` | **1.0** | 1/1 | 0 |
+| 任务 | 模式 | score | 断言 | 说明 |
+|---|---|---:|---:|---|
+| `hr.monday_onboarding_pipeline` | `llm-structure` | **1.0** | 4/4 | 含 loop，2 轮 |
+| `simple.mailchimp_add_subscriber` | `llm-structure` | **1.0** | 1/1 | 单步 |
+| `simple.email_sf_contact_phone_update` | `llm-structure` | **1.0** | 1/1 | Gmail → Salesforce |
+| `finance.revenue_recognition` | `llm-structure` | **1.0** | 3/3 | 未调参，含 loop/compute |
+| `hr.monday_onboarding_pipeline` | `llm+prior` | 0.25 | 1/4 | 对照：FlowConfig 只能串线性链 |
+| `hr.monday_onboarding_pipeline` | `manual` | 1.0 | 4/4 | 对照：人工结构上界 |
+| `hr.monday_onboarding_pipeline` | `hybrid-manual` | 1.0 | 4/4 | 可选兜底 |
+| `finance.revenue_recognition` | `hybrid-manual` | 1.0 | 3/3 | 可选兜底 |
 
 `hr` 任务由 LLM 自主生成
 `fetch → rows → filter → loop(2 轮) → create → update`；`email_sf` 任务生成

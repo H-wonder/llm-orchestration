@@ -20,6 +20,7 @@
 | `hr.monday_onboarding_pipeline` | `llm+prior` | 0.25 | 1/4 | 1 次生成 |
 | `hr.monday_onboarding_pipeline` | `llm-structure` | **1.0** | 4/4 | 0 |
 | `finance.revenue_recognition` | `hybrid-manual` | **1.0** | 3/3 | 0 |
+| `finance.revenue_recognition` | `llm-structure` | **1.0** | 3/3 | 0 |
 | `simple.mailchimp_add_subscriber` | `llm-structure` | **1.0** | 1/1 | 0 |
 | `simple.email_sf_contact_phone_update` | `llm-structure` | **1.0** | 1/1 | 0 |
 

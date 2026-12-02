@@ -349,7 +349,11 @@ public class StructureExecutor {
                     String totalOut = node.getString("totalOut");
                     if (totalOut != null) {
                         String totalFormat = node.getString("totalFormat");
-                        vars.put(totalOut, NodeSupport.format(total, totalFormat == null ? node.getString("format") : totalFormat));
+                        String formatted = NodeSupport.format(total,
+                                totalFormat == null ? node.getString("format") : totalFormat);
+                        vars.put(totalOut, formatted);
+                        // 同时写进循环 state，便于循环结束后用 loop_<id>.state.<totalOut> 读取
+                        state.put(totalOut, formatted);
                     }
                 }
             }
